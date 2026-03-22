@@ -1,0 +1,85 @@
+# Hardware Profile: 2x A100 80GB + AMD EPYC 7742 (64 cores, 2.25GHz base / 3.4GHz boost)
+# High-end training rig. GPU-rich, CPU-rich. Full throughput.
+
+hardware:
+  name: "a100x2_epyc"
+  gpu: "A100 80GB"
+  gpu_vram_gb: 80
+  gpu_count: 2
+  cpu: "EPYC 7742"
+  cpu_cores: 64
+  cpu_threads: 128
+  ram_gb: 256  # assumed
+
+precision: "bf16"
+distributed:
+  strategy: "ddp"            # DistributedDataParallel across 2 GPUs
+  # GPU 0: game generation + bidding inference + PPO updates
+  # GPU 1: card play search (PIMC trick estimator batches)
+
+phase1_supervised:
+  bidding:
+    batch_size: 4096          # large batch, 2 GPUs
+    num_workers: 16
+    learning_rate: 6.0e-4     # scale LR with batch size
+    epochs: 40
+    accumulation_steps: 1
+  cardplay:
+    batch_size: 8192
+    num_workers: 16
+    learning_rate: 2.0e-3
+    epochs: 20
+  probes:
+    learning_rate: 1.0e-3
+    retrain_batch_size: 8192
+
+phase2_self_play:
+  parallel_envs: 8192        # 64 cores can feed 8192 envs comfortably
+  ppo:
+    batch_size: 256
+    learning_rate: 1.0e-6
+    clip_ratio: 0.2
+    gae_lambda: 0.95
+    gamma: 1.0
+    entropy_coeff: 0.001
+    epochs_per_step: 10
+    max_grad_norm: 0.5
+    total_steps: 10000
+  search:
+    pimc_worlds: 100          # full search budget
+    max_search_depth: 2       # 2-trick lookahead affordable here
+    trick_estimator_batch: 8192  # large batches saturate A100
+  reward:
+    dds_noise_steps: 1000
+    mixed_steps: 3000
+  fsp:
+    checkpoint_interval: 100
+    max_checkpoints: 200
+  stability:
+    grad_norm_spike_factor: 10.0
+    lr_halve_steps: 50
+    rollback_imp_threshold: 1.0
+    ema_decay: 0.999
+  probes:
+    retrain_interval: 200
+    staleness_threshold: 0.05
+  conventions:
+    mine_interval: 500
+    drift_check_interval: 100
+    causal_probe_interval: 500
+    prune_interval: 2000
+    min_occurrences: 100
+    coherence_mi_threshold: 0.3
+    utility_imp_threshold: 0.1
+
+phase3_population:
+  population_size: 16         # full population
+  envs_per_agent: 2048
+  ppo_steps_per_round: 100
+  rounds: 1000
+  pimc_worlds: 100
+  mutation_sigma: 0.01
+
+evaluation:
+  duplicate_deals: 1000
+  eval_interval: 100

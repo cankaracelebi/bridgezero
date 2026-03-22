@@ -1,0 +1,82 @@
+# Hardware Profile: RTX A4000 (16GB) + Intel Xeon Silver 4210 (10 cores, 2.2GHz)
+# Workstation-class setup. CPU is the bottleneck.
+
+hardware:
+  name: "a4000_xeon"
+  gpu: "RTX A4000"
+  gpu_vram_gb: 16
+  gpu_count: 1
+  cpu: "Xeon Silver 4210"
+  cpu_cores: 10
+  cpu_threads: 20
+  ram_gb: 64  # assumed
+
+precision: "bf16"
+
+phase1_supervised:
+  bidding:
+    batch_size: 1024
+    num_workers: 8          # dataloader workers (leave 2 cores for main + GPU)
+    learning_rate: 3.0e-4
+    epochs: 40
+    accumulation_steps: 1
+  cardplay:
+    batch_size: 2048
+    num_workers: 8
+    learning_rate: 1.0e-3
+    epochs: 20
+  probes:
+    learning_rate: 1.0e-3
+    retrain_batch_size: 4096
+
+phase2_self_play:
+  parallel_envs: 1024        # CPU-limited: 10 cores can handle ~1024
+  ppo:
+    batch_size: 128           # PPO minibatch
+    learning_rate: 1.0e-6
+    clip_ratio: 0.2
+    gae_lambda: 0.95
+    gamma: 1.0
+    entropy_coeff: 0.001
+    epochs_per_step: 10
+    max_grad_norm: 0.5
+    total_steps: 10000
+  search:
+    pimc_worlds: 50           # reduced from 100 to save compute
+    max_search_depth: 1       # 1-trick lookahead (deeper is too expensive here)
+    trick_estimator_batch: 2048
+  reward:
+    dds_noise_steps: 1000     # steps 1-1000: DDS + noise
+    mixed_steps: 3000         # steps 1000-3000: mix DDS + actual
+    # steps 3000+: actual play only
+  fsp:
+    checkpoint_interval: 100
+    max_checkpoints: 100
+  stability:
+    grad_norm_spike_factor: 10.0
+    lr_halve_steps: 50
+    rollback_imp_threshold: 1.0
+    ema_decay: 0.999
+  probes:
+    retrain_interval: 200
+    staleness_threshold: 0.05
+  conventions:
+    mine_interval: 500
+    drift_check_interval: 100
+    causal_probe_interval: 500
+    prune_interval: 2000
+    min_occurrences: 100
+    coherence_mi_threshold: 0.3
+    utility_imp_threshold: 0.1
+
+phase3_population:
+  population_size: 4          # small pop due to limited compute
+  envs_per_agent: 512
+  ppo_steps_per_round: 50
+  rounds: 500
+  pimc_worlds: 30             # further reduced
+  mutation_sigma: 0.01
+
+evaluation:
+  duplicate_deals: 500        # reduced for speed
+  eval_interval: 200

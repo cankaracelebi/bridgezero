@@ -1,0 +1,80 @@
+# Auto-detect hardware and select appropriate config.
+# Used as default — override with: python train.py hardware=a100x2_epyc
+
+hardware:
+  name: "auto"
+  gpu: "auto"
+  gpu_vram_gb: 0    # filled at runtime
+  gpu_count: 0      # filled at runtime
+  cpu: "auto"
+  cpu_cores: 0      # filled at runtime
+
+# Defaults (conservative, will be overridden by auto-detection)
+precision: "bf16"
+
+phase1_supervised:
+  bidding:
+    batch_size: 512
+    num_workers: 4
+    learning_rate: 3.0e-4
+    epochs: 40
+    accumulation_steps: 1
+  cardplay:
+    batch_size: 1024
+    num_workers: 4
+    learning_rate: 1.0e-3
+    epochs: 20
+  probes:
+    learning_rate: 1.0e-3
+    retrain_batch_size: 2048
+
+phase2_self_play:
+  parallel_envs: 512
+  ppo:
+    batch_size: 64
+    learning_rate: 1.0e-6
+    clip_ratio: 0.2
+    gae_lambda: 0.95
+    gamma: 1.0
+    entropy_coeff: 0.001
+    epochs_per_step: 10
+    max_grad_norm: 0.5
+    total_steps: 10000
+  search:
+    pimc_worlds: 30
+    max_search_depth: 1
+    trick_estimator_batch: 1024
+  reward:
+    dds_noise_steps: 1000
+    mixed_steps: 3000
+  fsp:
+    checkpoint_interval: 100
+    max_checkpoints: 50
+  stability:
+    grad_norm_spike_factor: 10.0
+    lr_halve_steps: 50
+    rollback_imp_threshold: 1.0
+    ema_decay: 0.999
+  probes:
+    retrain_interval: 200
+    staleness_threshold: 0.05
+  conventions:
+    mine_interval: 500
+    drift_check_interval: 100
+    causal_probe_interval: 500
+    prune_interval: 2000
+    min_occurrences: 100
+    coherence_mi_threshold: 0.3
+    utility_imp_threshold: 0.1
+
+phase3_population:
+  population_size: 4
+  envs_per_agent: 256
+  ppo_steps_per_round: 50
+  rounds: 500
+  pimc_worlds: 20
+  mutation_sigma: 0.01
+
+evaluation:
+  duplicate_deals: 500
+  eval_interval: 200

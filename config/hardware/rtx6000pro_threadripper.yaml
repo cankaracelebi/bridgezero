@@ -1,0 +1,100 @@
+# Hardware Profile: RTX 6000 Pro (96GB) + AMD Threadripper PRO 9985WX (64 cores, 4.0GHz / 5.3GHz boost)
+#
+# This is a top-tier single-node training rig that MATCHES dual A100:
+#
+#   96GB VRAM  — more than a single A100 (80GB), no DDP sync overhead
+#   Blackwell/Ada tensor cores — faster per-FLOP than A100 Ampere
+#   Threadripper 9985WX Zen5 — per-core ~2x EPYC 7742, same core count
+#   Single GPU = zero multi-GPU communication cost
+#
+# Why this beats 2x A100 for our workload:
+#   1. Self-play alternates CPU (game sim) ↔ GPU (inference). Single GPU
+#      means no gradient sync, no AllReduce, no idle GPU waiting.
+#   2. 96GB VRAM > 80GB per A100 — entire population fits in one GPU.
+#   3. Zen5 at 5.3GHz generates game trajectories ~2x faster per core
+#      than EPYC 7742 at 3.4GHz boost.
+#
+# Estimated training times:
+#   Phase 1: 2-3 hours
+#   Phase 2: 1-2 days
+#   Phase 3: 3-5 days
+#   Total:   ~5-8 days
+
+hardware:
+  name: "rtx6000pro_96gb_threadripper"
+  gpu: "RTX 6000 Pro"
+  gpu_vram_gb: 96
+  gpu_count: 1
+  cpu: "Threadripper PRO 9985WX"
+  cpu_cores: 64
+  cpu_threads: 128
+  ram_gb: 256
+
+precision: "bf16"
+
+phase1_supervised:
+  bidding:
+    batch_size: 8192          # 96GB — go big, saturate tensor cores
+    num_workers: 20
+    learning_rate: 1.0e-3     # scale LR with large batch
+    epochs: 40
+    accumulation_steps: 1
+  cardplay:
+    batch_size: 16384
+    num_workers: 20
+    learning_rate: 3.0e-3
+    epochs: 20
+  probes:
+    learning_rate: 1.0e-3
+    retrain_batch_size: 16384
+
+phase2_self_play:
+  parallel_envs: 8192        # match A100 rig — CPU can feed it, VRAM holds it
+  ppo:
+    batch_size: 512           # large minibatch, single GPU no sync
+    learning_rate: 1.0e-6
+    clip_ratio: 0.2
+    gae_lambda: 0.95
+    gamma: 1.0
+    entropy_coeff: 0.001
+    epochs_per_step: 10
+    max_grad_norm: 0.5
+    total_steps: 10000
+  search:
+    pimc_worlds: 100          # full budget — 96GB handles it easily
+    max_search_depth: 2       # 2-trick lookahead
+    trick_estimator_batch: 8192  # saturate GPU with large batches
+  reward:
+    dds_noise_steps: 1000
+    mixed_steps: 3000
+  fsp:
+    checkpoint_interval: 100
+    max_checkpoints: 200
+  stability:
+    grad_norm_spike_factor: 10.0
+    lr_halve_steps: 50
+    rollback_imp_threshold: 1.0
+    ema_decay: 0.999
+  probes:
+    retrain_interval: 200
+    staleness_threshold: 0.05
+  conventions:
+    mine_interval: 500
+    drift_check_interval: 100
+    causal_probe_interval: 500
+    prune_interval: 2000
+    min_occurrences: 100
+    coherence_mi_threshold: 0.3
+    utility_imp_threshold: 0.1
+
+phase3_population:
+  population_size: 16         # 96GB fits 16 agents simultaneously
+  envs_per_agent: 2048        # match A100 rig
+  ppo_steps_per_round: 100
+  rounds: 1000
+  pimc_worlds: 100            # no need to reduce
+  mutation_sigma: 0.01
+
+evaluation:
+  duplicate_deals: 1000
+  eval_interval: 100
